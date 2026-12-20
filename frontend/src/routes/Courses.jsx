@@ -1,19 +1,18 @@
 /**
- * The Courses tab: the tees you play, saved so the calculator can fill them in.
+ * The Courses tab: the tees you play, saved on this device so the calculator
+ * can fill them in.
  *
  * Everything here is upkeep — add, correct, remove. Edits and deletes happen in
  * place on the row they belong to, rather than in a separate screen, so it is
  * always obvious which tee is being changed.
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import AddCourse from "../components/AddCourse.jsx";
+import DeviceNote from "../components/DeviceNote.jsx";
 import TeeFields, { formFromTee, teeFromForm } from "../components/TeeFields.jsx";
-import { deleteCourse, deleteTee, fetchCourses, updateTee } from "../api.js";
-
-function byName(a, b) {
-  return a.name.localeCompare(b.name);
-}
+import { useSavedCourses } from "../hooks/useSavedCourses.js";
+import { deleteTee, updateTee } from "../savedCourses.js";
 
 function EditIcon() {
   return (
@@ -34,45 +33,29 @@ function DeleteIcon() {
 }
 
 /** One tee, as a row, an edit form, or a delete confirmation. */
-function TeeRow({ course, tee, onCourseChanged }) {
+function TeeRow({ course, tee, change }) {
   // "view" | "edit" | "confirm"
   const [mode, setMode] = useState("view");
   const [form, setForm] = useState(() => formFromTee(tee));
   const [error, setError] = useState(null);
-  const [isBusy, setIsBusy] = useState(false);
 
   const isLastTee = course.tees.length === 1;
 
-  async function run(action) {
-    setError(null);
-    setIsBusy(true);
+  function save(event) {
+    event.preventDefault();
     try {
-      await action();
+      change((list) => updateTee(list, course.id, tee.id, teeFromForm(form)));
+      setError(null);
+      setMode("view");
     } catch (e) {
       setError(e.message);
-    } finally {
-      setIsBusy(false);
     }
   }
 
-  function save(event) {
-    event.preventDefault();
-    run(async () => {
-      onCourseChanged(await updateTee(course.id, tee.id, teeFromForm(form)));
-      setMode("view");
-    });
-  }
-
   function remove() {
-    // A course must keep one tee, so removing the last one removes the course.
-    run(async () => {
-      if (isLastTee) {
-        await deleteCourse(course.id);
-        onCourseChanged(null, course.id);
-      } else {
-        onCourseChanged(await deleteTee(course.id, tee.id));
-      }
-    });
+    // Removing a course's last tee removes the course too; savedCourses.js
+    // handles that, and the confirm below says so first.
+    change((list) => deleteTee(list, course.id, tee.id));
   }
 
   if (mode === "edit") {
@@ -86,8 +69,8 @@ function TeeRow({ course, tee, onCourseChanged }) {
             }
           />
           {error && <p className="notice notice--bad" role="alert">{error}</p>}
-          <button className="button" type="submit" disabled={isBusy}>
-            {isBusy ? "Saving…" : "Save changes"}
+          <button className="button" type="submit">
+            Save changes
           </button>
           <button
             className="link-button"
@@ -113,13 +96,12 @@ function TeeRow({ course, tee, onCourseChanged }) {
             ? `${tee.name} is the only tee saved at ${course.name}, so this removes the course.`
             : `Remove the ${tee.name} tees?`}
         </p>
-        {error && <p className="notice notice--bad" role="alert">{error}</p>}
         <div className="confirm__answer">
           <button className="link-button" type="button" onClick={() => setMode("view")}>
             Keep
           </button>
-          <button className="button button--danger" type="button" disabled={isBusy} onClick={remove}>
-            {isBusy ? "Removing…" : isLastTee ? "Remove course" : "Remove tee"}
+          <button className="button button--danger" type="button" onClick={remove}>
+            {isLastTee ? "Remove course" : "Remove tee"}
           </button>
         </div>
       </li>
@@ -130,7 +112,7 @@ function TeeRow({ course, tee, onCourseChanged }) {
     <li className="tee">
       <span className="tee__name">{tee.name}</span>
       <span className="tee__numbers">
-        Par {tee.par} · {tee.course_rating.toFixed(1)} / {tee.slope_rating}
+        Par {tee.par} · {tee.courseRating.toFixed(1)} / {tee.slopeRating}
       </span>
       <button className="icon-button" type="button" aria-label={`Edit ${tee.name}`}
               onClick={() => setMode("edit")}>
@@ -145,73 +127,48 @@ function TeeRow({ course, tee, onCourseChanged }) {
 }
 
 export default function Courses() {
-  const [courses, setCourses] = useState(null);
-  const [loadError, setLoadError] = useState(null);
+  const { courses, change, saveFailed } = useSavedCourses();
   const [isAdding, setIsAdding] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchCourses()
-      .then((data) => !cancelled && setCourses(data))
-      .catch((e) => !cancelled && setLoadError(e.message));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  /**
-   * Every change returns the whole course, so it replaces our copy outright.
-   * `null` with an id means the course is gone.
-   */
-  function handleCourseChanged(course, removedId) {
-    setCourses((previous) => {
-      const id = course ? course.id : removedId;
-      const rest = (previous ?? []).filter((c) => c.id !== id);
-      return course ? [...rest, course].sort(byName) : rest;
-    });
-  }
 
   return (
     <>
       <header className="page__header">
         <h1 className="page__title">Courses</h1>
-        <p className="page__sub">Type a tee&rsquo;s rating and slope once, then pick it from a list.</p>
+        <p className="page__sub">Type a tee&rsquo;s rating and slope once, then pick it in the calculator.</p>
       </header>
 
-      {loadError && <p className="notice notice--bad" role="alert">{loadError}</p>}
-      {courses === null && !loadError && <p className="notice">Loading courses…</p>}
+      {saveFailed && (
+        <p className="notice notice--bad" role="alert">
+          This browser would not save that change, so it will be gone after a
+          reload. Private browsing does this.
+        </p>
+      )}
 
       {isAdding ? (
         <AddCourse
-          courses={courses ?? []}
-          onSaved={(course) => {
-            handleCourseChanged(course);
-            setIsAdding(false);
-          }}
+          courses={courses}
+          change={change}
+          onSaved={() => setIsAdding(false)}
           onCancel={() => setIsAdding(false)}
         />
+      ) : courses.length === 0 ? (
+        <div className="card empty">
+          <p className="empty__title">No courses yet</p>
+          <p className="empty__body">
+            Save the courses you play with each tee&rsquo;s rating and slope,
+            and the calculator fills them in for you.
+          </p>
+          <button className="button" type="button" onClick={() => setIsAdding(true)}>
+            Add a course
+          </button>
+        </div>
       ) : (
-        courses !== null && (
-          courses.length === 0 ? (
-            <div className="card empty">
-              <p className="empty__title">No courses yet</p>
-              <p className="empty__body">
-                Save the courses you play with each tee&rsquo;s rating and
-                slope, and the calculator fills them in for you.
-              </p>
-              <button className="button" type="button" onClick={() => setIsAdding(true)}>
-                Add a course
-              </button>
-            </div>
-          ) : (
-            <button className="button" type="button" onClick={() => setIsAdding(true)}>
-              Add a course or tee
-            </button>
-          )
-        )
+        <button className="button" type="button" onClick={() => setIsAdding(true)}>
+          Add a course or tee
+        </button>
       )}
 
-      {courses !== null && courses.length > 0 && (
+      {courses.length > 0 && (
         <>
           <div className="rule">
             <span className="rule__label">Saved</span>
@@ -236,10 +193,10 @@ export default function Courses() {
                     // edit remounts the row and its form starts from the new
                     // numbers rather than the ones it was opened with.
                     <TeeRow
-                      key={`${tee.id}-${tee.name}-${tee.par}-${tee.course_rating}-${tee.slope_rating}`}
+                      key={`${tee.id}-${tee.name}-${tee.par}-${tee.courseRating}-${tee.slopeRating}`}
                       course={course}
                       tee={tee}
-                      onCourseChanged={handleCourseChanged}
+                      change={change}
                     />
                   ))}
                 </ul>
@@ -248,6 +205,8 @@ export default function Courses() {
           </ul>
         </>
       )}
+
+      <DeviceNote />
     </>
   );
 }

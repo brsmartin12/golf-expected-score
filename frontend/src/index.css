@@ -49,6 +49,10 @@ body {
   max-width: var(--page-max);
   margin: 0 auto;
   padding: var(--space-5) var(--space-4) var(--space-8);
+  /* Opened from an iPhone Home Screen, the page runs under the status bar
+     (see the apple-mobile-web-app-status-bar-style in index.html), so the top
+     is pushed down by the notch's height. 0 everywhere else. */
+  padding-top: calc(var(--space-5) + env(safe-area-inset-top, 0px));
 }
 
 /* ---- Navigation ---------------------------------------------------------- */
@@ -444,12 +448,6 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* While a new answer is on its way the old one dims rather than vanishing, so
-   the card does not jump on every keystroke. */
-.result--stale .result__headline {
-  opacity: 0.4;
-}
-
 .result__label {
   margin: var(--space-1) 0 0;
   font-size: var(--text-xs);
@@ -496,6 +494,39 @@ body {
   font-weight: 900;
   font-size: 1.125rem;
   font-variant-numeric: tabular-nums;
+}
+
+/* ---- Saved-on-this-device note -----------------------------------------
+   Quiet, at the foot of the Courses tab: it qualifies the list rather than
+   competing with it. */
+.device-note {
+  margin-top: var(--space-6);
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-lg);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.device-note__head {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.device-note__body {
+  margin: var(--space-1) 0 0;
+  text-wrap: pretty;
+}
+
+.device-note__body strong {
+  color: var(--ink);
+}
+
+.device-note__action {
+  margin-top: var(--space-2);
 }
 
 /* ---- Section rule -------------------------------------------------------- */

@@ -10,13 +10,13 @@
  */
 export const EMPTY_TEE = { teeName: "", par: "72", courseRating: "", slopeRating: "" };
 
-/** Form strings -> the numbers the API wants. */
+/** Form strings -> a tee. savedCourses.js checks and converts the numbers. */
 export function teeFromForm(form) {
   return {
-    name: form.teeName.trim(),
-    par: Number(form.par),
-    courseRating: Number(form.courseRating),
-    slopeRating: Number(form.slopeRating),
+    name: form.teeName,
+    par: form.par,
+    courseRating: form.courseRating,
+    slopeRating: form.slopeRating,
   };
 }
 
@@ -25,8 +25,8 @@ export function formFromTee(tee) {
   return {
     teeName: tee.name,
     par: String(tee.par),
-    courseRating: String(tee.course_rating),
-    slopeRating: String(tee.slope_rating),
+    courseRating: String(tee.courseRating),
+    slopeRating: String(tee.slopeRating),
   };
 }
 

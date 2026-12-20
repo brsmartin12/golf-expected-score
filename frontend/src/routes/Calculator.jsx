@@ -2,35 +2,34 @@
  * The calculator: what should I shoot from these tees?
  *
  * Pick a saved tee and its rating, slope and par fill themselves in; or type
- * any rating and slope by hand. Either way the numbers are what is sent — the
- * backend never needs to know whether they came from a saved tee.
+ * any rating and slope by hand. Either way, the numbers in the boxes are what
+ * gets calculated.
  *
  * How the answer stays current
  * ----------------------------
- * There is no Calculate button. A `useEffect` watches the inputs, and whenever
- * they change and all make sense, it asks the API again. useEffect is React's
- * hook for "do something outside rendering after the screen updates" — a
- * network request is the classic case. Its cleanup function (the one it
- * returns) runs before the next request starts, and flips `cancelled`, so an
- * answer for inputs that have since changed is thrown away rather than shown
- * over a newer one.
+ * There is no Calculate button and no stored result. The answer is worked out
+ * during every render from the current inputs -- React re-renders whenever
+ * state changes, so typing a digit re-renders, and the number below updates.
+ * Anything that can be computed from state should be computed, not kept in
+ * state of its own, or the two can fall out of step.
  *
- * The handicap is remembered between visits with localStorage — a small
- * key/value store the browser keeps per site. A handicap changes at most once
- * a day, so typing it every time would be pure friction.
+ * The handicap is remembered between visits with localStorage, the browser's
+ * small per-site key/value store. A handicap changes at most once a day, so
+ * typing it every time would be pure friction.
  */
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { calculateExpectedScore, fetchCourses } from "../api.js";
-
-// Mirrors MIN_/MAX_HANDICAP_INDEX and MIN_/MAX_SLOPE in golf/handicap.py. The
-// backend still enforces them; these only decide whether a request is worth
-// sending yet, so half-typed input does not flash an error.
-const HANDICAP_MIN = -10;
-const HANDICAP_MAX = 54;
-const SLOPE_MIN = 55;
-const SLOPE_MAX = 155;
+import {
+  MAX_HANDICAP_INDEX as HANDICAP_MAX,
+  MAX_SLOPE as SLOPE_MAX,
+  MIN_HANDICAP_INDEX as HANDICAP_MIN,
+  MIN_SLOPE as SLOPE_MIN,
+  courseHandicap,
+  expectedScore,
+  roundHalfUp,
+} from "../golf.js";
+import { useSavedCourses } from "../hooks/useSavedCourses.js";
 
 const STORAGE_KEY = "golf.calculator";
 
@@ -74,56 +73,35 @@ export default function Calculator() {
   // read once rather than on every keystroke.
   const [saved] = useState(loadSaved);
 
-  const [courses, setCourses] = useState(null);
-  const [loadError, setLoadError] = useState(null);
+  const { courses } = useSavedCourses();
 
   const [handicap, setHandicap] = useState(saved.handicap ?? "");
   const [isPlus, setIsPlus] = useState(saved.isPlus ?? false);
-  // "" means "typed by hand"; otherwise the id of the saved tee in use.
-  const [teeId, setTeeId] = useState("");
-  const [courseRating, setCourseRating] = useState("");
-  const [slopeRating, setSlopeRating] = useState("");
-  const [par, setPar] = useState("");
-
-  const [result, setResult] = useState(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState(null);
-
   // One flat list of tees: picking a tee is one control instead of two
   // dependent ones, which is a lot less fiddly with a thumb.
-  const tees = (courses ?? []).flatMap((course) =>
+  const tees = courses.flatMap((course) =>
     course.tees.map((tee) => ({ ...tee, label: `${course.name} · ${tee.name}` })),
   );
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchCourses()
-      .then((data) => {
-        if (cancelled) return;
-        setCourses(data);
-        // Come back to the tee used last time, if it still exists.
-        const all = data.flatMap((c) => c.tees);
-        const last = all.find((t) => t.id === saved.teeId);
-        if (last) pickTee(last);
-      })
-      .catch((e) => !cancelled && setLoadError(e.message));
-    return () => {
-      cancelled = true;
-    };
-    // Runs once, on first render. `saved` is read only for its starting value.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Start on the tee used last time, if it is still saved.
+  const lastTee = tees.find((t) => t.id === saved.teeId);
+
+  // "" means "typed by hand"; otherwise the id of the saved tee in use.
+  const [teeId, setTeeId] = useState(lastTee ? lastTee.id : "");
+  const [courseRating, setCourseRating] = useState(lastTee ? String(lastTee.courseRating) : "");
+  const [slopeRating, setSlopeRating] = useState(lastTee ? String(lastTee.slopeRating) : "");
+  const [par, setPar] = useState(lastTee ? String(lastTee.par) : "");
 
   function pickTee(tee) {
-    setTeeId(String(tee.id));
-    setCourseRating(String(tee.course_rating));
-    setSlopeRating(String(tee.slope_rating));
+    setTeeId(tee.id);
+    setCourseRating(String(tee.courseRating));
+    setSlopeRating(String(tee.slopeRating));
     setPar(String(tee.par));
   }
 
   function handleTeeChange(event) {
     const id = event.target.value;
-    const tee = tees.find((t) => String(t.id) === id);
+    const tee = tees.find((t) => t.id === id);
     if (tee) {
       pickTee(tee);
     } else {
@@ -155,51 +133,30 @@ export default function Calculator() {
     slope <= SLOPE_MAX &&
     (parValue === null || parValue > 0);
 
+  // The whole calculation, in two lines. See golf.js.
+  const result = ready
+    ? {
+        expectedScore: expectedScore(handicapIndex, slope, rating),
+        courseHandicap: parValue === null ? null : courseHandicap(handicapIndex, slope, rating, parValue),
+      }
+    : null;
+
   // Remember the handicap and tee for next time.
   useEffect(() => {
     try {
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ handicap, isPlus, teeId: teeId === "" ? null : Number(teeId) }),
+        JSON.stringify({ handicap, isPlus, teeId: teeId === "" ? null : teeId }),
       );
     } catch {
       // Storage full or disabled: remembering is a convenience, not a feature.
     }
   }, [handicap, isPlus, teeId]);
 
-  // Recalculate whenever the inputs change. See the note at the top of the file.
-  useEffect(() => {
-    if (!ready) {
-      setResult(null);
-      setError(null);
-      return undefined;
-    }
-
-    let cancelled = false;
-    setIsLoading(true);
-    calculateExpectedScore({
-      handicapIndex,
-      courseRating: rating,
-      slopeRating: slope,
-      par: parValue,
-    })
-      .then((data) => {
-        if (cancelled) return;
-        setResult(data);
-        setError(null);
-      })
-      .catch((e) => !cancelled && setError(e.message))
-      .finally(() => !cancelled && setIsLoading(false));
-
-    return () => {
-      cancelled = true;
-    };
-  }, [ready, handicapIndex, rating, slope, parValue]);
-
   const handicapOutOfRange =
     handicapIndex !== null && (handicapIndex < HANDICAP_MIN || handicapIndex > HANDICAP_MAX);
   const slopeOutOfRange = slopeRating !== "" && (slope < SLOPE_MIN || slope > SLOPE_MAX);
-  const chosen = tees.find((t) => String(t.id) === teeId);
+  const chosen = tees.find((t) => t.id === teeId);
 
   return (
     <>
@@ -207,13 +164,6 @@ export default function Calculator() {
         <h1 className="page__title">Expected score</h1>
         <p className="page__sub">What your handicap says you should shoot here.</p>
       </header>
-
-      {loadError && (
-        <p className="notice notice--bad" role="alert">
-          Saved courses could not be loaded: {loadError} You can still type a
-          rating and slope by hand.
-        </p>
-      )}
 
       <form className="card form" onSubmit={(event) => event.preventDefault()}>
         <div className="field-row field-row--inline">
@@ -252,7 +202,7 @@ export default function Calculator() {
           <span className="field__label">Tees</span>
           <select value={teeId} onChange={handleTeeChange}>
             <option value="">
-              {courses === null && !loadError ? "Loading saved courses…" : "Typed in by hand"}
+              Typed in by hand
             </option>
             {tees.map((tee) => (
               <option key={tee.id} value={tee.id}>
@@ -260,7 +210,7 @@ export default function Calculator() {
               </option>
             ))}
           </select>
-          {courses !== null && tees.length === 0 && (
+          {tees.length === 0 && (
             <span className="field__hint">
               No saved courses yet. <Link to="/courses">Save the ones you play</Link>{" "}
               and they fill these in for you.
@@ -291,15 +241,14 @@ export default function Calculator() {
             : "Par is optional. It is only needed for the course handicap."}
         </p>
 
-        {error && <p className="notice notice--bad" role="alert">{error}</p>}
       </form>
 
       {result && (
-        <section className={`result${isLoading ? " result--stale" : ""}`} aria-live="polite">
+        <section className="result" aria-live="polite">
           <p className="result__where">
             {chosen ? chosen.label : `Rating ${courseRating} / Slope ${slopeRating}`}
           </p>
-          <p className="result__headline">{result.expected_score.toFixed(1)}</p>
+          <p className="result__headline">{result.expectedScore.toFixed(1)}</p>
           <p className="result__label">expected score</p>
           <p className="result__says">
             The score your handicap says you shoot when you play to it. A
@@ -307,15 +256,15 @@ export default function Calculator() {
             few strokes higher.
           </p>
 
-          {result.course_handicap !== null && (
+          {result.courseHandicap !== null && (
             <dl className="result__stats">
               <div>
                 <dt>Course handicap</dt>
-                <dd>{strokes(result.course_handicap)}</dd>
+                <dd>{strokes(result.courseHandicap)}</dd>
               </div>
               <div>
                 <dt>To par</dt>
-                <dd>{toPar(result.expected_to_par)}</dd>
+                <dd>{toPar(roundHalfUp(result.expectedScore - parValue, 1))}</dd>
               </div>
             </dl>
           )}
