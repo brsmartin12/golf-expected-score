@@ -13,14 +13,13 @@
 import { useState } from "react";
 
 import TeeFields, { EMPTY_TEE, teeFromForm } from "./TeeFields.jsx";
-import { addTees, createCourse } from "../api.js";
+import { addCourse, addTee } from "../savedCourses.js";
 
 const EMPTY = { name: "", city: "", state: "", ...EMPTY_TEE };
 
-export default function AddCourse({ courses = [], onSaved, onCancel }) {
+export default function AddCourse({ courses, change, onSaved, onCancel }) {
   const [form, setForm] = useState(EMPTY);
   const [error, setError] = useState(null);
-  const [isSaving, setIsSaving] = useState(false);
   // "new"  a course and its first tee
   // "tee"  another tee at a course already saved
   const [mode, setMode] = useState("new");
@@ -28,34 +27,27 @@ export default function AddCourse({ courses = [], onSaved, onCancel }) {
 
   const addingTee = mode === "tee";
 
-  function change(event) {
+  function edit(event) {
     const { name, value } = event.target;
     setForm((previous) => ({ ...previous, [name]: value }));
   }
 
-  async function submit(event) {
+  function submit(event) {
     event.preventDefault();
     setError(null);
-    setIsSaving(true);
 
     const tee = teeFromForm(form);
 
     try {
-      const course = addingTee
-        ? await addTees(Number(courseId), [tee])
-        : await createCourse({ name: form.name, city: form.city, state: form.state, tee });
-
-      // Hand back the tee that was just created, so the caller can select it.
-      // Matched by name rather than by position: adding a tee returns the
-      // whole course.
-      const saved = course.tees.find((t) => t.name === tee.name) ?? course.tees[0];
-
+      const saved = addingTee
+        ? change((list) => addTee(list, courseId, tee))
+        : change((list) =>
+            addCourse(list, { name: form.name, city: form.city, state: form.state, tee }),
+          );
       setForm(EMPTY);
-      onSaved(course, saved?.id);
+      onSaved(saved.course, saved.tee.id);
     } catch (saveError) {
       setError(saveError.message);
-    } finally {
-      setIsSaving(false);
     }
   }
 
@@ -105,23 +97,23 @@ export default function AddCourse({ courses = [], onSaved, onCancel }) {
           <label className="field">
             <span className="field__label">Course name</span>
             <input name="name" required maxLength={120} placeholder="Pine Hills"
-                   value={form.name} onChange={change} />
+                   value={form.name} onChange={edit} />
           </label>
 
           <div className="field-row">
             <label className="field">
               <span className="field__label">City</span>
-              <input name="city" maxLength={80} placeholder="Austin" value={form.city} onChange={change} />
+              <input name="city" maxLength={80} placeholder="Austin" value={form.city} onChange={edit} />
             </label>
             <label className="field field--narrow">
               <span className="field__label">State</span>
-              <input name="state" maxLength={40} placeholder="TX" value={form.state} onChange={change} />
+              <input name="state" maxLength={40} placeholder="TX" value={form.state} onChange={edit} />
             </label>
           </div>
         </>
       )}
 
-      <TeeFields form={form} onChange={change} />
+      <TeeFields form={form} onChange={edit} />
 
       <p className="field__hint">
         Rating and slope are on the scorecard, or at ncrdb.usga.org.
@@ -129,8 +121,8 @@ export default function AddCourse({ courses = [], onSaved, onCancel }) {
 
       {error && <p className="notice notice--bad" role="alert">{error}</p>}
 
-      <button className="button" type="submit" disabled={isSaving || (addingTee && courseId === "")}>
-        {isSaving ? "Saving…" : addingTee ? "Save tee" : "Save course"}
+      <button className="button" type="submit" disabled={addingTee && courseId === ""}>
+        {addingTee ? "Save tee" : "Save course"}
       </button>
 
       {onCancel && (

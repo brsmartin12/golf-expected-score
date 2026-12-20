@@ -25,8 +25,8 @@ Worked example: a 14.3 index on a tee rated 69.8 / 125
 
     Course Handicap = Handicap Index × Slope / 113 + (Course Rating − Par)
 
-Rounded to a whole number, half away from zero — so 10.5 becomes 11, not the 10
-Python's built-in `round()` would give. Same example, par 72:
+Rounded to a whole number, half away from zero — so 10.5 becomes 11, and −1.5
+becomes −2 (JavaScript's `Math.round` would give −1). Same example, par 72:
 
     15.82 + (69.8 − 72) = 13.62  →  14
 
@@ -57,8 +57,8 @@ line rather than letting the number overclaim.
 | Course Rating   | above 0         | Anything a scorecard prints.                       |
 | Par             | above 0, optional | Only the Course Handicap needs it.               |
 
-The limits live in `golf/handicap.py` and are imported by the API schemas and
-the database constraints, so the layers cannot drift apart.
+The limits live in `frontend/src/golf.js` and are imported by the screens and
+by the saved-course checks, so they cannot drift apart.
 
 ## 5. What is not here
 
@@ -72,8 +72,7 @@ the database constraints, so the layers cannot drift apart.
 
 ## 6. Where each piece lives
 
-| Piece                                   | File                        |
-| --------------------------------------- | --------------------------- |
-| `expected_score`, `course_handicap`     | `backend/golf/handicap.py`  |
-| Tests against hand-worked values        | `backend/tests/test_handicap.py` |
-| The HTTP endpoint                       | `backend/api/routers/calculator.py` |
+| Piece                                   | File                             |
+| --------------------------------------- | -------------------------------- |
+| `expectedScore`, `courseHandicap`       | `frontend/src/golf.js`           |
+| Tests against hand-worked values        | `frontend/src/golf.test.js`      |

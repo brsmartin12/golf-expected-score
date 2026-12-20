@@ -11,10 +11,10 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [react()],
   server: {
-    // Pinned so it always matches an origin allowed by the API's CORS config
-    // (see DEV_ORIGINS in backend/api/main.py). Vite silently moves to the next
-    // free port if 5173 is taken, which would otherwise cause the browser to
-    // start blocking responses with no obvious cause.
+    // Pinned so the address is always the same. Saved courses live in the
+    // browser per *origin* -- scheme, host and port -- so if Vite quietly moved
+    // to 5174 because 5173 was busy, the courses saved on 5173 would seem to
+    // vanish. They would still be there, just on the other port.
     port: 5173,
     strictPort: true,
   },

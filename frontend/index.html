@@ -2,8 +2,26 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Golf Expected Score</title>
+    <meta name="description" content="What your handicap says you should shoot from these tees." />
+
+    <!--
+      What makes "Add to Home Screen" open this as an app rather than a
+      bookmark. The manifest names the app, its icons and its colours, and
+      "display": "standalone" drops the browser's address bar. The apple-*
+      lines are Safari's own older spelling of the same things, which iOS still
+      reads. Opened from the Home Screen, iPhone Safari also stops clearing the
+      saved courses after 7 days without a visit.
+    -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#0d1211" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Expected Score" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   </head>
   <body>
     <!--
