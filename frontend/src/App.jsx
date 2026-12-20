@@ -9,7 +9,7 @@
  * component is rendered into. The shell — header, nav — stays put while only
  * the middle changes.
  *
- * Real URLs matter even here. /rounds is linkable, survives a refresh, and the
+ * Real URLs matter even here. /courses is linkable, survives a refresh, and the
  * phone's back button does what it should.
  */
 import { Outlet } from "react-router-dom";

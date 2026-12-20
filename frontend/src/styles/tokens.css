@@ -26,7 +26,7 @@
   --ink-faint: #6d7a73;
 
   /* ---- Meaning --------------------------------------------------------- */
-  /* Under is good, over is worse — golf's to-par convention. See ROADMAP.md;
+  /* Under is good, over is worse — golf's to-par convention. See CLAUDE.md;
      these two must never be used the other way round. */
   --under: #c6f24d;
   --over: #ff7a59;
@@ -39,15 +39,14 @@
   /* ---- Type ------------------------------------------------------------ */
   /* Loaded from Google Fonts in index.css. Both stacks name real fallbacks
      because the fonts are fetched over the network, and this app is used at
-     golf courses where there may not be one — see the connectivity note in
-     ROADMAP.md.
+     golf courses where there may not be one.
 
      Archivo Black is a single face, and Google Fonts declares it at weight
      400: it is black by drawing, not by weight number. Display rules still ask
      for font-weight: 900, so that a FALLBACK stack reaches for its own heaviest
      real face — but index.css sets `font-synthesis: style` on body so the
      browser never fakes the weight when the real Archivo Black is what it has.
-     Without that it smeared the face wider and the verdict number's digits ran
+     Without that it smeared the face wider and the result number's digits ran
      together at 86px.
 
      Worth self-hosting before deploying: it removes a third-party request from
@@ -61,7 +60,7 @@
   --text-md: 0.9375rem;  /* 15px */
   --text-lg: 1.125rem;   /* 18px */
   --text-xl: 1.625rem;   /* 26px */
-  --text-hero: 5.375rem; /* 86px — the verdict number */
+  --text-hero: 5.375rem; /* 86px — the expected score */
 
   /* Inputs must never drop below 16px: iOS Safari zooms the page when
      focusing anything smaller and does not zoom back cleanly. */

@@ -1,7 +1,7 @@
 """Tests for the HTTP layer.
 
-These do NOT re-test the golf math -- test_handicap.py and test_scoring.py
-already prove those formulas against hand-worked values. What is under test here
+These do NOT re-test the golf math -- test_handicap.py already proves those
+formulas against hand-worked values. What is under test here
 is the wiring: does the app build, do the schemas enforce their bounds, and does
 bad input fail in a useful way?
 
@@ -10,7 +10,7 @@ bound, nothing is sent over a socket -- which is why these run in milliseconds
 and need no cleanup.
 
 Nothing here touches the database, so it all runs on a fresh clone with no
-Postgres. The routes that do need one are tested in test_routes_data.py, which
+Postgres -- including the calculator, which needs none. The routes that do are tested in test_routes_data.py, which
 skips when no database is reachable.
 """
 
@@ -20,8 +20,8 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from api.main import app, value_error_handler
-from api.schemas import RoundCreate, TeeCreate
-from golf.handicap import MAX_SLOPE, MIN_SLOPE
+from api.schemas import ExpectedScoreRequest, TeeCreate
+from golf.handicap import MAX_HANDICAP_INDEX, MAX_SLOPE, MIN_HANDICAP_INDEX, MIN_SLOPE
 
 client = TestClient(app)
 
@@ -45,29 +45,64 @@ def test_openapi_schema_is_generated():
     response = client.get("/openapi.json")
 
     assert response.status_code == 200
-    assert "/rounds" in response.json()["paths"]
+    assert "/expected-score" in response.json()["paths"]
 
 
-def test_there_is_no_calculator_endpoint():
-    """Regression guard on a deliberate removal.
-
-    POST /potential-score took a Handicap Index and returned a score. It went
-    when the app stopped computing an index -- see the module docstring in
-    golf/handicap.py. The USGA already ships that calculator; the numbers this
-    app shows come from a golfer's own rounds and hang off /rounds.
-    """
+def test_nothing_about_rounds_survives_the_rescope():
+    """Regression guard on a deliberate removal: the app is a calculator now,
+    and the round log it used to be is gone from the published contract."""
     paths = client.get("/openapi.json").json()["paths"]
 
-    assert "/potential-score" not in paths
-    assert "/round" not in paths
+    assert not [p for p in paths if p.startswith("/rounds")]
 
 
-def test_no_request_or_response_takes_a_handicap_index():
-    """Nothing in the published contract mentions one, in any spelling."""
-    schemas = client.get("/openapi.json").json()["components"]["schemas"]
-    fields = {name for model in schemas.values() for name in model.get("properties", {})}
+# ---------------------------------------------------------------------------
+# The calculator
+# ---------------------------------------------------------------------------
+# No database involved, so these go through real HTTP.
 
-    assert not [f for f in fields if "handicap" in f or "index" in f]
+CALC = {"handicap_index": 10.0, "course_rating": 71.5, "slope_rating": 130, "par": 72}
+
+
+def test_the_calculator_returns_score_handicap_and_to_par():
+    response = client.post("/expected-score", json=CALC)
+
+    assert response.status_code == 200
+    # 10.0 x 130/113 = 11.504; + 71.5 = 83.0; + (71.5 - 72) -> 11; 83.0 - 72
+    assert response.json() == {
+        "expected_score": 83.0,
+        "course_handicap": 11,
+        "expected_to_par": 11.0,
+    }
+
+
+def test_par_is_optional_and_only_the_course_handicap_needs_it():
+    payload = {k: v for k, v in CALC.items() if k != "par"}
+    response = client.post("/expected-score", json=payload)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "expected_score": 83.0,
+        "course_handicap": None,
+        "expected_to_par": None,
+    }
+
+
+def test_a_plus_handicap_is_sent_as_a_negative_number():
+    response = client.post(
+        "/expected-score",
+        json={"handicap_index": -2.0, "course_rating": 72.0, "slope_rating": 113, "par": 72},
+    )
+
+    assert response.json()["expected_score"] == 70.0
+    assert response.json()["course_handicap"] == -2
+    assert response.json()["expected_to_par"] == -2.0
+
+
+def test_a_bad_input_to_the_calculator_is_a_422():
+    response = client.post("/expected-score", json={**CALC, "slope_rating": 200})
+
+    assert response.status_code == 422
 
 
 # ---------------------------------------------------------------------------
@@ -105,16 +140,22 @@ def test_negative_course_rating_is_rejected():
 def test_missing_required_field_is_reported_by_name():
     """What makes a 422 actionable for whoever is calling the API."""
     with pytest.raises(ValidationError) as caught:
-        RoundCreate(tee_id=1)
+        ExpectedScoreRequest(course_rating=71.5)
 
     missing = {error["loc"] for error in caught.value.errors()}
-    assert ("played_on",) in missing
-    assert ("gross_score",) in missing
+    assert ("handicap_index",) in missing
+    assert ("slope_rating",) in missing
 
 
-def test_an_impossible_score_is_rejected():
+@pytest.mark.parametrize("bad_index", [MIN_HANDICAP_INDEX - 0.1, MAX_HANDICAP_INDEX + 0.1])
+def test_a_handicap_outside_the_range_is_rejected(bad_index):
     with pytest.raises(ValidationError):
-        RoundCreate(tee_id=1, played_on="2025-06-14", gross_score=0)
+        ExpectedScoreRequest(**{**CALC, "handicap_index": bad_index})
+
+
+@pytest.mark.parametrize("index", [MIN_HANDICAP_INDEX, -2.1, 0, 36.0, MAX_HANDICAP_INDEX])
+def test_any_handicap_in_range_is_accepted(index):
+    assert ExpectedScoreRequest(**{**CALC, "handicap_index": index}).handicap_index == index
 
 
 # ---------------------------------------------------------------------------

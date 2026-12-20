@@ -20,23 +20,21 @@ Pydantic idiom that reads oddly the first time you meet it.
 
 Why the bounds are imported, not typed in
 -----------------------------------------
-MIN_SLOPE / MAX_SLOPE come from `golf.handicap`, which already enforces them.
+MIN_SLOPE / MAX_SLOPE (and the handicap bounds) come from `golf.handicap`, which already enforces them.
 Retyping 55 and 155 here would create a second source of truth that could drift.
 The validation now happens twice on purpose, at two different altitudes:
 Pydantic rejects bad input at the HTTP boundary with a helpful 422, and
 `handicap.py` still guards itself for any non-HTTP caller.
-
-No handicap index appears anywhere below. The app neither takes one nor
-computes one -- see the module docstring in `golf/handicap.py` for why.
 """
 
-from datetime import date
+from pydantic import BaseModel, ConfigDict, Field
 
-from typing import Literal
-
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-
-from golf.handicap import MAX_SLOPE, MIN_SLOPE
+from golf.handicap import (
+    MAX_HANDICAP_INDEX,
+    MAX_SLOPE,
+    MIN_HANDICAP_INDEX,
+    MIN_SLOPE,
+)
 
 # ---------------------------------------------------------------------------
 # Shared field definitions
@@ -60,68 +58,96 @@ _COURSE_RATING = Field(
     le=90,
     description="Course Rating of the tee played: what a scratch golfer is expected to shoot.",
 )
+
+
 # ---------------------------------------------------------------------------
-# Stored data: courses, tees and rounds
+# The calculator
 # ---------------------------------------------------------------------------
-# The models above describe calculations, which take inputs and return numbers.
-# These describe *rows*, which is a different job, and it brings one new tool:
+
+
+class ExpectedScoreRequest(BaseModel):
+    """Any handicap, any rating, any slope -- a saved tee is a convenience for
+    filling these in, never a requirement.
+
+    Par is optional because the expected score does not need it. Only the
+    Course Handicap does, so that comes back null when par is left out.
+    """
+
+    handicap_index: float = Field(
+        ...,
+        ge=MIN_HANDICAP_INDEX,
+        le=MAX_HANDICAP_INDEX,
+        description=(
+            "Handicap Index. A plus handicap is sent as a negative number: "
+            "+2.1 is -2.1."
+        ),
+        examples=[14.2],
+    )
+    course_rating: float = _COURSE_RATING
+    slope_rating: int = _SLOPE_RATING
+    par: int | None = Field(None, gt=0, le=100, examples=[72])
+
+
+class ExpectedScoreResponse(BaseModel):
+    """What this handicap is expected to shoot from this tee."""
+
+    expected_score: float = Field(
+        ...,
+        description=(
+            "Course Rating + Handicap Index x Slope / 113, to one decimal. The "
+            "score this handicap shoots when playing to it -- a good day, since "
+            "a Handicap Index is built from a golfer's better rounds."
+        ),
+    )
+    course_handicap: int | None = Field(
+        None,
+        description="Strokes received from this tee. Null when par was not given.",
+    )
+    expected_to_par: float | None = Field(
+        None,
+        description=(
+            "Expected score minus par: +12.4 means about twelve over. Null when "
+            "par was not given."
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Stored data: courses and their tees
+# ---------------------------------------------------------------------------
+# The model above describes a calculation, which takes inputs and returns
+# numbers. These describe *rows*, which is a different job, and it brings one
+# new tool:
 #
 #   model_config = ConfigDict(from_attributes=True)
 #
 # By default Pydantic builds a model from a dict. from_attributes lets it build
 # one from any object with matching attributes -- a SQLAlchemy row, in other
-# words. That is what lets a route return a `Round` and have FastAPI serialise
-# it through `RoundRead` without any manual field copying.
+# words. That is what lets a route return a `Course` and have FastAPI serialise
+# it through `CourseRead` without any manual field copying.
 #
 # Two layers of models rather than one, on purpose. The ORM model is the shape
 # of the table; the schema is the shape of the JSON. Returning ORM objects
 # directly would mean any column added later is published to the API by
-# accident -- including ones that should not be, like another user's id.
+# accident.
 
 
 class TeeCreate(BaseModel):
-    """One set of tees, as supplied when adding a course.
-
-    The four nine-hole figures are optional, and they are the ones the USGA
-    prints beside the 18-hole numbers as "Front (9)" and "Back (9)". Without
-    them a nine played from this tee is logged but left out of the quantiles --
-    approximating them costs more than folding nines in gains. See the note in
-    `db/models.py`.
-    """
+    """One set of tees: the numbers off the scorecard, typed in once."""
 
     name: str = Field(..., min_length=1, max_length=40, examples=["Blue"])
     par: int = Field(..., gt=0, le=100, examples=[72])
     course_rating: float = _COURSE_RATING
-    slope_rating: int = Field(..., ge=MIN_SLOPE, le=MAX_SLOPE, examples=[130])
+    slope_rating: int = _SLOPE_RATING
     yardage: int | None = Field(None, gt=0, examples=[6543])
-
-    front_course_rating: float | None = Field(None, gt=0, le=50, examples=[35.8])
-    front_slope_rating: int | None = Field(None, ge=MIN_SLOPE, le=MAX_SLOPE, examples=[130])
-    back_course_rating: float | None = Field(None, gt=0, le=50, examples=[36.1])
-    back_slope_rating: int | None = Field(None, ge=MIN_SLOPE, le=MAX_SLOPE, examples=[128])
-
-    @model_validator(mode="after")
-    def _nine_hole_figures_come_in_pairs(self) -> "TeeCreate":
-        """A rating with no slope cannot produce a differential, so reject the
-        half-filled state here rather than storing something unusable."""
-        for side in ("front", "back"):
-            rating = getattr(self, f"{side}_course_rating")
-            slope = getattr(self, f"{side}_slope_rating")
-            if (rating is None) != (slope is None):
-                raise ValueError(
-                    f"{side}_course_rating and {side}_slope_rating must be given "
-                    "together or not at all."
-                )
-        return self
 
 
 class CourseCreate(BaseModel):
     """A course and its tees, added together.
 
-    Nested on purpose: a course with no tees is useless, since every number this
-    app computes needs a Slope and a Course Rating. Requiring at least one tee
-    up front makes the useless state unrepresentable rather than merely
-    discouraged.
+    Nested on purpose: a course with no tees is useless, since the calculator
+    needs a Slope and a Course Rating. Requiring at least one tee up front makes
+    the useless state unrepresentable rather than merely discouraged.
     """
 
     name: str = Field(..., min_length=1, max_length=120, examples=["Pine Hills"])
@@ -131,26 +157,17 @@ class CourseCreate(BaseModel):
 
 
 class TeeUpdate(BaseModel):
-    """Corrections to a tee's ratings. Every field optional; omitted means keep.
+    """Corrections to a tee. Every field optional; omitted means keep.
 
-    This exists because the operation it performs was unreachable. A tee entered
-    with only its 18-hole figures could never gain its nine-hole ones, so the
-    only way to record a front nine was to invent a second tee -- which is the
-    wrong shape, because the front nine is not a different tee, it is the same
-    tee played over nine holes. That is how a real backfill ended up with two
-    copies of one course.
-
-    Name and par are deliberately absent: they identify the tee. Ratings are
-    facts about it that can be typed wrong, and a wrong slope silently shifts
-    every round ever played from it — so correcting one has to be possible.
+    Ratings get re-issued and typos happen, and deleting and re-adding a tee to
+    fix one number is the kind of friction that makes people stop saving them.
     """
 
+    name: str | None = Field(None, min_length=1, max_length=40)
+    par: int | None = Field(None, gt=0, le=100)
     course_rating: float | None = Field(None, gt=0, le=90)
     slope_rating: int | None = Field(None, ge=MIN_SLOPE, le=MAX_SLOPE)
-    front_course_rating: float | None = Field(None, gt=0, le=50)
-    front_slope_rating: int | None = Field(None, ge=MIN_SLOPE, le=MAX_SLOPE)
-    back_course_rating: float | None = Field(None, gt=0, le=50)
-    back_slope_rating: int | None = Field(None, ge=MIN_SLOPE, le=MAX_SLOPE)
+    yardage: int | None = Field(None, gt=0)
 
 
 class TeeRead(BaseModel):
@@ -167,16 +184,9 @@ class TeeRead(BaseModel):
     slope_rating: int
     yardage: int | None
 
-    # Null when this tee's nines have not been entered. The round-entry screen
-    # reads these to decide whether it can offer a nine-hole option at all.
-    front_course_rating: float | None
-    front_slope_rating: int | None
-    back_course_rating: float | None
-    back_slope_rating: int | None
-
 
 class CourseRead(BaseModel):
-    """A course with its tees -- what the course picker renders."""
+    """A course with its tees -- what the tee picker renders."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -185,114 +195,3 @@ class CourseRead(BaseModel):
     city: str | None
     state: str | None
     tees: list[TeeRead]
-
-
-class RoundCreate(BaseModel):
-    """A round being logged. The post-round moment, in one request."""
-
-    tee_id: int
-    played_on: date = Field(
-        ...,
-        description=(
-            "The date the round was PLAYED, which is not necessarily today -- "
-            "backfilled history is entered with its original date."
-        ),
-    )
-    gross_score: int = Field(..., gt=0, le=200, examples=[88])
-    pcc: int = Field(0, ge=-1, le=3)
-    nine: Literal["front", "back"] | None = Field(
-        None,
-        description=(
-            "Which nine was played, or null for all eighteen. The two nines "
-            "carry different Course Ratings and Slopes, so 'a nine' on its own "
-            "does not identify what to grade against."
-        ),
-    )
-    notes: str | None = Field(None, max_length=500)
-
-
-class RoundRead(BaseModel):
-    """A stored round, with the derived numbers computed on the way out.
-
-    Nothing derived is stored -- see the convention in CLAUDE.md. The
-    differential and both benchmarks are recomputed from the raw rows every time
-    they are read, so a formula fix cannot leave the database disagreeing with
-    the code.
-
-    Everything below `score_differential` is a quantile of the rounds played
-    BEFORE this one, and is null until there are enough of them -- see
-    `rounds_until_benchmarks`.
-
-    Scale note: for a nine-hole round every stroke figure here is on the NINE's
-    scale. `typical_score` is what this golfer usually shoots over that nine,
-    not over eighteen, so `to_typical` compares like with like and the sign
-    means the same thing on every row of the list.
-    """
-
-    id: int
-    played_on: date
-    gross_score: int
-    course_name: str
-    tee_name: str
-    nine: Literal["front", "back"] | None
-    notes: str | None
-
-    score_differential: float | None = Field(
-        None,
-        description=(
-            "The round on a neutral scale, comparable across courses. Null in "
-            "exactly one case: a nine played from a tee whose nine-hole Course "
-            "Rating and Slope have not been entered, which cannot be rated at "
-            "all. Add them to the tee and this round starts counting."
-        ),
-    )
-    rounds_of_history: int = Field(
-        ...,
-        description=(
-            "How many earlier rounds the two benchmarks were drawn from, capped "
-            "at the 20-round window."
-        ),
-    )
-    rounds_until_benchmarks: int = Field(
-        ...,
-        description=(
-            "How many more rounds are needed before this one could have been "
-            "graded; 0 once it has been. Nines count the same as eighteens "
-            "here. Sent so the screen can show an honest countdown without "
-            "hard-coding the minimum, which lives in golf/scoring.py."
-        ),
-    )
-
-    typical_score: float | None = Field(
-        None,
-        description=(
-            "The median of the earlier differentials, expressed as a score over "
-            "the holes THIS round covered. What this golfer usually shoots here."
-        ),
-    )
-    potential_score: float | None = Field(
-        None,
-        description=(
-            "The 20th percentile of the earlier differentials, on the same "
-            "scale. What this golfer shoots here when they play well. Not a "
-            "handicap and never to be used as one -- see golf/scoring.py."
-        ),
-    )
-
-    to_typical: float | None = Field(
-        None,
-        description=(
-            "Score minus typical, in golf's to-par orientation: NEGATIVE is "
-            "better than usual, POSITIVE is worse. An 88 against a typical of "
-            "90.0 is -2.0. A minus sign already means 'under par' to a golfer, "
-            "so every stroke-denominated field the app displays runs this way."
-        ),
-    )
-    to_potential: float | None = Field(
-        None,
-        description=(
-            "Score minus potential, same orientation. Negative here means a "
-            "round better than this golfer's own best form -- rare by "
-            "construction, since potential is a 20th percentile."
-        ),
-    )

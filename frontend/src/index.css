@@ -22,7 +22,7 @@ body {
      Google Fonts declares it at font-weight 400 — it is "black" by design, not
      by weight number. Every display rule in this file asks for 900, so the
      browser had nothing to match and smeared the 400 face wider to fake it.
-     At 86px, with the verdict number's negative tracking on top, the digits
+     At 86px, with the result number's negative tracking on top, the digits
      ran into each other, which is exactly what the first desktop user saw.
 
      `font-synthesis: style` (rather than the newer font-synthesis-weight,
@@ -91,7 +91,7 @@ body {
   margin-bottom: var(--space-5);
 }
 
-/* The tracking here and on .verdict__headline is gentler than it was. Turning
+/* The tracking here and on .result__headline is gentler than it was. Turning
    off weight synthesis above is what actually fixed the collision, but Archivo
    Black has tight sidebearings of its own and the app has to survive rendering
    in a fallback face on a bad signal at a course. -0.04em had no margin for
@@ -231,92 +231,119 @@ body {
   text-wrap: pretty;
 }
 
-/* ---- Rounds list --------------------------------------------------------- */
-.rounds {
+/* ---- Saved courses -----------------------------------------------------
+   One card per course, one row per tee. The numbers are what a golfer checks
+   against the scorecard, so they get tabular figures and a fixed slot. */
+.courses {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
+  gap: var(--space-3);
+}
+
+.course__head {
+  display: flex;
+  align-items: center;
   gap: var(--space-2);
 }
 
-.round {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+.course__name {
+  flex-grow: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 700;
 }
 
-.round__date {
-  width: 2.875rem;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.round__day {
-  font-family: var(--font-display);
-  font-weight: 900;
-  font-size: var(--text-lg);
-  line-height: 1;
-}
-
-.round__month {
-  font-size: 0.625rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.course__where {
+  font-weight: 400;
   color: var(--ink-soft);
 }
 
-.round__what {
-  flex-grow: 1;
+.tees {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+  gap: var(--space-1);
 }
 
-.round__course {
-  font-size: var(--text-md);
+.tee {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0 var(--space-1) var(--space-3);
+  background: var(--surface-sunk);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+}
+
+.tee__name {
+  flex-grow: 1;
+  min-width: 0;
   font-weight: 600;
 }
 
-.round__meta {
+.tee__numbers {
   font-size: var(--text-sm);
   color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.round__numbers {
+/* Edit and delete. Icon-sized, but still a full tap target. */
+.icon-button {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  cursor: pointer;
+  border-radius: var(--radius);
+}
+
+.icon-button:hover,
+.icon-button:focus-visible {
+  color: var(--ink);
+}
+
+.icon-button--danger:hover,
+.icon-button--danger:focus-visible {
+  color: var(--danger);
+}
+
+/* The delete confirm replaces the row rather than opening a dialog: one row is
+   the whole question, and a dialog floating over a list loses track of which
+   row it came from. */
+.confirm {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
 }
 
-.round__score {
-  font-family: var(--font-display);
-  font-weight: 900;
-  font-size: 1.25rem;
-  font-variant-numeric: tabular-nums;
+.confirm__ask {
+  margin: 0;
+  font-weight: 600;
 }
 
-.round__gap {
-  font-size: var(--text-sm);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+.confirm__answer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
 }
 
-/* Under is good, over is worse. Named for direction, never for judgement. */
-.round__gap--under { color: var(--under); }
-.round__gap--over { color: var(--over); }
-.round__gap--level { color: var(--ink); }
-.round__gap--none {
-  font-weight: 400;
-  color: var(--ink-faint);
+.confirm__answer .button {
+  flex: 1;
+  margin: 0;
 }
 
 /* ---- Form extras --------------------------------------------------------- */
@@ -391,9 +418,8 @@ body {
   margin-top: var(--space-3);
 }
 
-/* ---- Verdict ------------------------------------------------------------- */
-.verdict {
-  position: relative;
+/* ---- Result ------------------------------------------------------------- */
+.result {
   margin-top: var(--space-4);
   padding: var(--space-6) var(--space-5) var(--space-5);
   background: var(--surface-raised);
@@ -402,35 +428,13 @@ body {
   text-align: center;
 }
 
-.verdict__close {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-  width: var(--tap);
-  height: var(--tap);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ink-faint);
-  background: none;
-  border: none;
-  cursor: pointer;
-}
-
-.verdict__shot {
-  /* Clear of the dismiss button in the corner: the line grew when it started
-     naming which nine was played. */
-  padding-right: var(--space-6);
+.result__where {
   margin: 0;
   font-size: var(--text-sm);
   color: var(--ink-soft);
 }
 
-.verdict__shot strong {
-  color: var(--ink);
-}
-
-.verdict__headline {
+.result__headline {
   margin: var(--space-1) 0 0;
   font-family: var(--font-display);
   font-weight: 900;
@@ -440,12 +444,13 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.verdict--under .verdict__headline { color: var(--under); }
-.verdict--over .verdict__headline { color: var(--over); }
-.verdict--level .verdict__headline { color: var(--ink); }
-.verdict__headline--quiet { color: var(--ink); }
+/* While a new answer is on its way the old one dims rather than vanishing, so
+   the card does not jump on every keystroke. */
+.result--stale .result__headline {
+  opacity: 0.4;
+}
 
-.verdict__label {
+.result__label {
   margin: var(--space-1) 0 0;
   font-size: var(--text-xs);
   letter-spacing: var(--tracking-label);
@@ -453,23 +458,23 @@ body {
   color: var(--ink-soft);
 }
 
-.verdict__says {
+.result__says {
   margin: var(--space-3) 0 var(--space-5);
-  font-size: var(--text-md);
-  font-weight: 600;
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
   text-wrap: pretty;
 }
 
-.verdict__stats {
+.result__stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
   margin: 0;
   padding-top: var(--space-4);
   border-top: 1px solid var(--line);
 }
 
-.verdict__stats div {
+.result__stats div {
   display: grid;
   gap: 2px;
   padding: var(--space-2) var(--space-1);
@@ -478,18 +483,14 @@ body {
   border-radius: var(--radius-sm);
 }
 
-.verdict__pending {
-  border-style: dashed;
-}
-
-.verdict__stats dt {
+.result__stats dt {
   font-size: 0.625rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-soft);
 }
 
-.verdict__stats dd {
+.result__stats dd {
   margin: 0;
   font-family: var(--font-display);
   font-weight: 900;
@@ -497,14 +498,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.verdict__soon {
-  font-family: var(--font-body);
-  font-weight: 400;
-  font-size: 0.6875rem;
-  color: var(--ink-faint);
-}
-
-/* ---- Session list -------------------------------------------------------- */
+/* ---- Section rule -------------------------------------------------------- */
 .rule {
   display: flex;
   align-items: center;
@@ -527,49 +521,11 @@ body {
   color: var(--ink-soft);
 }
 
-.session {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.session__row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  background: var(--surface);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius);
-  color: var(--under);
-}
-
-.session__what {
-  flex-grow: 1;
-  min-width: 0;
-  font-size: var(--text-sm);
-  color: var(--ink-soft);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.session__score {
-  font-family: var(--font-display);
-  font-weight: 900;
-  font-size: var(--text-md);
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-
 /* Narrow phones: side-by-side fields do not fit once a native date or number
-   control asserts its minimum width, so stack them. Three stat tiles get about
-   72px each at 320px, which wraps the labels — stack those too. */
+   control asserts its minimum width, so stack them. A row of short numbers
+   (rating, slope, par) still fits at 320px, and is marked --inline to stay put. */
 @media (max-width: 400px) {
-  .field-row {
+  .field-row:not(.field-row--inline) {
     flex-direction: column;
   }
 
@@ -578,21 +534,11 @@ body {
     width: 100%;
   }
 
-  .verdict__stats {
-    grid-template-columns: 1fr;
-  }
-
-  .verdict__stats div {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-4);
-  }
 }
 
-/* Holes selector — 18 / front / back.
-   A segmented control rather than a dropdown: three options that are always the
-   same three, on a screen used one-handed in a car park. Native radios stay in
+/* Segmented control — used for the "new course / add a tee" switch.
+   A row of buttons rather than a dropdown: a couple of options that are always
+   the same, on a screen used one-handed in a car park. Native radios stay in
    the markup for keyboard and screen-reader behaviour and are visually hidden;
    the label does the drawing.
 
@@ -655,79 +601,6 @@ body {
   outline-offset: 2px;
 }
 
-/* What the benchmarks were drawn from.
-   Sits directly above the stat row so it reads as a caption on those numbers
-   rather than on the headline. Quiet by design: it qualifies the figures
-   without competing with them. */
-.verdict__from {
-  margin-top: var(--space-4);
-  font-size: var(--text-xs);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--ink-soft);
-  text-align: center;
-}
-
-.verdict__from + .verdict__stats {
-  margin-top: var(--space-2);
-}
-
-/* Deleting a round.
-   The escape hatch for a mistyped score during a backfill — see the endpoint
-   note in the backend. The confirm replaces the row rather than opening a
-   dialog: one row is the whole question, and a dialog floating over a list
-   loses track of which row it came from.
-
-   --danger, not --over. They look similar, but --over means "over par" and
-   belongs to the scoring palette; borrowing it here would tie the delete button
-   to a decision about how bad rounds are coloured. */
-.round__remove {
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  width: var(--tap);
-  height: var(--tap);
-  margin-right: calc(var(--space-3) * -1);
-  border: 0;
-  background: none;
-  color: var(--ink-soft);
-  cursor: pointer;
-  border-radius: var(--radius);
-}
-
-.round__remove:hover,
-.round__remove:focus-visible {
-  color: var(--danger);
-}
-
-.round--confirming {
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-3);
-  border-color: var(--danger);
-}
-
-.round__ask {
-  font-weight: 600;
-}
-
-.round__answer {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.round__answer .link-button {
-  flex: 0 0 auto;
-}
-
-.round__answer .button {
-  flex: 1;
-  /* Not full width: the destructive option should not be the whole row, so
-     Cancel keeps a share of the thumb's natural target area. */
-  margin: 0;
-}
-
 .button--danger {
   background: var(--danger);
   color: var(--bg);
@@ -735,7 +608,7 @@ body {
 
 /* ---- Desktop -------------------------------------------------------------
    Everything above this line is the phone layout, which is the right default:
-   both of the app's moments happen at the course. This block is what stops a
+   the calculator gets used at the course. This block is what stops a
    24-inch monitor showing a 24-inch phone.
 
    Two changes do nearly all of the work. The column widens (see --page-max in
@@ -789,12 +662,4 @@ body {
     padding: var(--space-5);
   }
 
-  .round {
-    padding: var(--space-3) var(--space-4);
-  }
-
-  /* The rounds list stays ONE column, deliberately, though there is width for
-     two. It is in date order, and a date order read left-to-right-then-down is
-     harder to follow than the same list read straight down — the extra width is
-     better spent on rows that do not wrap. */
 }

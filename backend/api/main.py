@@ -18,12 +18,8 @@ This file holds only the app object, the middleware, the error handling and the
 health checks. Every route that does real work lives in a router under
 api/routers/ and is mounted below.
 
-There is deliberately no calculator endpoint. There was one -- POST
-/potential-score, taking a Handicap Index and returning a score -- and it went
-when the app stopped computing an index at all (see the module docstring in
-golf/handicap.py). Nothing is lost: the USGA already ships that calculator, and
-the numbers this app puts on screen come from a golfer's own rounds, which
-means they hang off /rounds rather than off a form.
+The calculator itself is in api/routers/calculator.py and needs no database;
+the saved courses and tees that feed it are in api/routers/courses.py.
 """
 
 from fastapi import Depends, FastAPI, Request
@@ -34,15 +30,15 @@ from sqlalchemy.orm import Session
 
 from db import get_session
 
-from api.routers import courses, rounds
+from api.routers import calculator, courses
 
 app = FastAPI(
     title="Golf Expected Score",
     version="0.1.0",
     description=(
-        "Turn a raw golf score into a number that means something. Log a round "
-        "and it comes back graded against what you typically shoot and what you "
-        "shoot when you play well -- both drawn from your own scoring record."
+        "What should I shoot here? Give a Handicap Index and a tee's Course "
+        "Rating and Slope -- typed in, or picked from your saved courses -- and "
+        "get back the expected score and Course Handicap."
     ),
 )
 
@@ -73,8 +69,8 @@ app.add_middleware(
 
 # Mounting the routers. Each one carries its own prefix and tags, so this is the
 # whole of the wiring -- the routes themselves live in api/routers/.
+app.include_router(calculator.router)
 app.include_router(courses.router)
-app.include_router(rounds.router)
 
 
 @app.exception_handler(ValueError)

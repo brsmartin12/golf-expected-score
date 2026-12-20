@@ -1,13 +1,12 @@
 /**
- * The app's navigation: three tabs, at the bottom on a phone and along the top
+ * The app's navigation: two tabs, at the bottom on a phone and along the top
  * on a desktop.
  *
- * Bottom on a phone because both of the app's moments happen there, often
+ * Bottom on a phone because the calculator gets used at the course, often
  * one-handed — the bottom of the screen is where a thumb reaches. On a desktop
- * there is no thumb and no reach problem, and a full-width bar pinned to the
- * bottom of a 24-inch screen is the single thing that made the app look like an
- * enormous phone. The move is done in CSS with `order`, not with two
- * components: same markup, same tab state, one media query.
+ * there is no thumb, and a full-width bar pinned to the bottom of a 24-inch
+ * screen makes the app look like an enormous phone. The move is done in CSS
+ * with `order`, not with two components: same markup, one media query.
  *
  * `NavLink` is React Router's link that knows whether it is the current route.
  * It hands `isActive` to a className function, which is how the current tab
@@ -18,26 +17,21 @@ import { NavLink } from "react-router-dom";
 const TABS = [
   {
     to: "/",
-    label: "Log",
+    label: "Calculator",
     // Icons are inline SVG rather than an icon font or emoji: they scale, they
     // recolour with currentColor, and they add no network request.
-    icon: <path d="M12 5v14M5 12h14" />,
-  },
-  {
-    to: "/rounds",
-    label: "Rounds",
-    icon: <path d="M4 19V9M10 19V5M16 19v-7M22 19H2" />,
-  },
-  {
-    to: "/group",
-    label: "Group",
     icon: (
       <>
-        <circle cx="9" cy="8" r="3" />
-        <path d="M3 20c0-3 2.7-5 6-5s6 2 6 5" />
-        <path d="M16 6a3 3 0 010 6M18 20c0-2.4-.9-4.2-2.3-5.4" />
+        <rect x="5" y="3" width="14" height="18" rx="2" />
+        <path d="M9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01" />
       </>
     ),
+  },
+  {
+    to: "/courses",
+    label: "Courses",
+    // A flag on a green.
+    icon: <path d="M7 21V4l10 4-10 4M4 21h12" />,
   },
 ];
 
@@ -48,7 +42,7 @@ export default function Nav() {
         <NavLink
           key={to}
           to={to}
-          // `end` stops "/" matching every route — without it the Log tab would
+          // `end` stops "/" matching every route — without it the Calculator tab would
           // stay lit on every screen, since every path starts with "/".
           end={to === "/"}
           className={({ isActive }) => `nav__tab${isActive ? " nav__tab--on" : ""}`}

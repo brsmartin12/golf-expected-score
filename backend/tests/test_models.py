@@ -9,15 +9,14 @@ Every test gets a transaction that is rolled back afterwards (see `db_session`
 in conftest.py), so they cannot leak rows into one another.
 """
 
-from datetime import date
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from db.models import Course, Round, Tee, User
-from golf import score_differential, score_from_differential
+from db.models import Course, Tee
+from golf import expected_score
 from tests.conftest import requires_database
 
 pytestmark = requires_database
@@ -54,65 +53,25 @@ def make_tee(session, course, name="Blue", par=72, cr="71.5", slope=130):
     return tee
 
 
-def make_user(session, email="a@example.com", display_name="Test Golfer"):
-    user = User(email=email, display_name=display_name)
-    session.add(user)
-    session.flush()
-    return user
-
-
 # ---------------------------------------------------------------------------
 # Round-tripping
 # ---------------------------------------------------------------------------
 
 
-def test_a_round_survives_a_write_and_a_read(db_session):
-    user = make_user(db_session)
-    tee = make_tee(db_session, make_course(db_session))
-    db_session.add(
-        Round(user=user, tee=tee, played_on=date(2025, 6, 14), gross_score=88)
+def test_a_tee_survives_a_write_and_a_read(db_session):
+    make_tee(db_session, make_course(db_session), name="White", par=71, cr="69.8", slope=124)
+    db_session.expunge_all()  # forget the objects, so the read really hits Postgres
+
+    tee = db_session.scalars(select(Tee)).one()
+    assert (tee.name, tee.par, tee.course_rating, tee.slope_rating) == (
+        "White", 71, Decimal("69.8"), 124,
     )
-    db_session.flush()
-    db_session.expunge_all()  # forces a genuine reload rather than a cache hit
-
-    stored = db_session.scalars(select(Round)).one()
-
-    assert stored.gross_score == 88
-    assert stored.played_on == date(2025, 6, 14)
-    assert stored.tee.name == "Blue"
-    assert stored.tee.course.name == "Pine Hills"
-
-
-def test_defaults_are_applied(db_session):
-    user = make_user(db_session)
-    tee = make_tee(db_session, make_course(db_session))
-    db_session.add(
-        Round(user=user, tee=tee, played_on=date(2025, 6, 14), gross_score=88)
-    )
-    db_session.flush()
-    db_session.expunge_all()
-
-    stored = db_session.scalars(select(Round)).one()
-
-    assert stored.pcc == 0
-    assert stored.nine is None  # all eighteen holes
-    assert stored.created_at is not None  # the row's birthday, not the round's
-
-
-def test_a_round_stores_no_handicap_index(db_session):
-    """Regression guard on a deliberate removal.
-
-    `rounds` used to carry an `index_at_time` column so that past rounds were
-    never regraded against today's number. played_on does that job now -- the
-    API grades each round on the rounds played before it -- and the column went
-    with the rest of the index machinery. This test fails if it comes back.
-    """
-    assert "index_at_time" not in Round.__table__.columns
+    assert tee.course.name == "Pine Hills"
 
 
 def test_course_rating_keeps_its_exact_decimal(db_session):
-    """Numeric, not Float: 71.3 has no exact binary form, and the differential
-    formula rounds to one decimal at the end."""
+    """Numeric, not Float: 71.3 has no exact binary form, and the expected
+    score rounds to one decimal at the end."""
     tee = make_tee(db_session, make_course(db_session), cr="71.3")
     db_session.expunge_all()
 
@@ -137,17 +96,17 @@ def test_one_course_carries_several_tees_with_different_ratings(db_session):
     assert ratings == {"Blue": (71.5, 130), "White": (69.8, 124)}
 
 
-def test_the_same_score_rates_differently_from_different_tees(db_session):
-    """Ties the schema to the point of the app: the tee is what makes an 88 mean
-    two different things at one golf course."""
+def test_the_same_handicap_expects_different_scores_from_different_tees(db_session):
+    """Ties the schema to the point of the app: the tee is what decides what a
+    given handicap should shoot at one golf course."""
     course = make_course(db_session)
     blue = make_tee(db_session, course, name="Blue", cr="71.5", slope=130)
     white = make_tee(db_session, course, name="White", cr="69.8", slope=124)
 
-    from_blue = score_differential(88, float(blue.course_rating), blue.slope_rating)
-    from_white = score_differential(88, float(white.course_rating), white.slope_rating)
+    from_blue = expected_score(14.3, blue.slope_rating, float(blue.course_rating))
+    from_white = expected_score(14.3, white.slope_rating, float(white.course_rating))
 
-    assert from_blue < from_white  # the harder tee rates the same score better
+    assert from_blue > from_white  # the harder tee expects a higher score
 
 
 def test_stored_values_feed_the_golf_maths(db_session):
@@ -155,9 +114,7 @@ def test_stored_values_feed_the_golf_maths(db_session):
     tee = make_tee(db_session, make_course(db_session), cr="71.5", slope=130)
 
     # 14.3 x 130/113 + 71.5 = 87.951 -> 88.0
-    assert (
-        score_from_differential(14.3, float(tee.course_rating), tee.slope_rating) == 88.0
-    )
+    assert expected_score(14.3, tee.slope_rating, float(tee.course_rating)) == 88.0
 
 
 # ---------------------------------------------------------------------------
@@ -176,28 +133,6 @@ def test_slope_outside_the_whs_range_is_rejected(db_session, bad_slope):
             course_rating=Decimal("71.5"),
             slope_rating=bad_slope,
         )
-    )
-
-    with pytest.raises(IntegrityError):
-        db_session.flush()
-
-
-def test_a_non_positive_score_is_rejected(db_session):
-    user = make_user(db_session)
-    tee = make_tee(db_session, make_course(db_session))
-    db_session.add(
-        Round(user=user, tee=tee, played_on=date(2025, 1, 1), gross_score=0)
-    )
-
-    with pytest.raises(IntegrityError):
-        db_session.flush()
-
-
-def test_pcc_outside_the_whs_range_is_rejected(db_session):
-    user = make_user(db_session)
-    tee = make_tee(db_session, make_course(db_session))
-    db_session.add(
-        Round(user=user, tee=tee, played_on=date(2025, 1, 1), gross_score=88, pcc=9)
     )
 
     with pytest.raises(IntegrityError):
@@ -231,14 +166,6 @@ def test_two_courses_may_share_a_name_in_different_cities(db_session):
     assert len(db_session.scalars(select(Course)).all()) == 2
 
 
-def test_the_same_email_cannot_register_twice(db_session):
-    make_user(db_session, email="dup@example.com")
-    db_session.add(User(email="dup@example.com", display_name="Impostor"))
-
-    with pytest.raises(IntegrityError):
-        db_session.flush()
-
-
 # ---------------------------------------------------------------------------
 # Cascades
 # ---------------------------------------------------------------------------
@@ -252,18 +179,3 @@ def test_deleting_a_course_removes_its_tees(db_session):
     db_session.flush()
 
     assert db_session.scalars(select(Tee)).all() == []
-
-
-def test_deleting_a_user_removes_their_rounds(db_session):
-    user = make_user(db_session)
-    tee = make_tee(db_session, make_course(db_session))
-    db_session.add(
-        Round(user=user, tee=tee, played_on=date(2025, 1, 1), gross_score=88)
-    )
-    db_session.flush()
-
-    db_session.delete(user)
-    db_session.flush()
-
-    assert db_session.scalars(select(Round)).all() == []
-    assert db_session.scalars(select(Tee)).all() != []  # the course survives

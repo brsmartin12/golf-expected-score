@@ -105,7 +105,7 @@ def test_the_migrations_can_be_rolled_all_the_way_back(migrated_engine):
     """A downgrade nobody has ever run is a downgrade that does not work.
 
     This matters at the moment it is needed: a migration applied to a database
-    holding real rounds, that then has to be undone.
+    holding real saved courses, that then has to be undone.
     """
     engine, config = migrated_engine
 

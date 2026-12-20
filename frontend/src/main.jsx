@@ -6,9 +6,8 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 
 import App from "./App.jsx";
-import Group from "./routes/Group.jsx";
-import LogRound from "./routes/LogRound.jsx";
-import Rounds from "./routes/Rounds.jsx";
+import Calculator from "./routes/Calculator.jsx";
+import Courses from "./routes/Courses.jsx";
 import "./styles/tokens.css";
 import "./index.css";
 
@@ -23,9 +22,8 @@ createRoot(document.getElementById("root")).render(
             The children render into that Outlet. `index` is the one shown at
             the parent's own path, "/". */}
         <Route path="/" element={<App />}>
-          <Route index element={<LogRound />} />
-          <Route path="rounds" element={<Rounds />} />
-          <Route path="group" element={<Group />} />
+          <Route index element={<Calculator />} />
+          <Route path="courses" element={<Courses />} />
         </Route>
       </Routes>
     </BrowserRouter>
