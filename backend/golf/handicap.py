@@ -1,86 +1,47 @@
-"""Single-round golf math, per the World Handicap System (WHS).
+"""Expected-score math, per the World Handicap System (WHS).
 
 This module is deliberately framework-free: no FastAPI, no database, no I/O.
 It is plain Python that can be imported and tested on its own, which is what
 makes it the one layer of this app we can prove correct.
 
-Everything here answers a question about ONE round on ONE tee. Questions that
-need a scoring record -- what you typically shoot, what you shoot when you play
-well -- live in `scoring.py`, which works on lists of the differentials this
-module produces.
-
 The formulas
 ------------
-    Score Differential = (113 / Slope) x (Gross Score - Course Rating - PCC)
-    Course Handicap    = Handicap Index x (Slope / 113) + (Course Rating - Par)
+    Expected Score  = Course Rating + Handicap Index x (Slope / 113)
+    Course Handicap = Handicap Index x (Slope / 113) + (Course Rating - Par)
 
-The WHS writes the first one with *Adjusted* Gross Score, and this app does not
-use one. See "Gross, not Adjusted Gross" below -- a deliberate choice, not a
-missing step.
+They are the same calculation read two ways. Course Rating is what a scratch
+golfer shoots on this tee; Slope says how much harder the tee plays for a
+higher handicap than for scratch, relative to the standard 113. So a Handicap
+Index scaled by Slope / 113 is the number of strokes *you* need on top of the
+scratch score. Add those to the Course Rating and you have a score; subtract par
+from it and you have the Course Handicap. Hence:
 
-The app computes no Handicap Index
-----------------------------------
-There is no `potential_score(handicap_index, ...)` here, and there was: it took
-an index and returned the score that index posts when it plays well. The index
-argument was the problem. An index is the mean of the best 8 of your last 20
-differentials, and computing one from gross scores -- with no net double bogey
-cap and none of the WHS safeguards -- produces a figure that looks exactly like
-a handicap to anyone who asks how it works, while being about 1-1.5 strokes off
-one. A recognisable formula with pieces missing reads as a half-finished
-handicap rather than as a different measure chosen on purpose.
+    Expected Score = Par + Course Handicap   (before rounding)
 
-So the app stopped computing one. Potential is now the 20th percentile of your
-differentials and typical is the median -- see the docstring in `scoring.py`.
-Neither needs an index, because a Score Differential does not: it is a function
-of the score, the rating, the slope and the PCC alone.
+The only difference is rounding. The Course Handicap is a whole number of
+strokes, because that is what a scorecard can use. The expected score is kept
+to one decimal, because "84.6" says something "85" does not.
 
-`course_handicap` and `playing_handicap` survive that decision because they are
-not that. They convert an *official*, externally-issued index into strokes for
-a match -- a number a player reads off their GHIN account and types in on the
-day, never one this app derives. Allocating strokes between players is the one
-job our own figures may not do, and these two are how the future net match
-calculator does it without them.
+What "expected" means here
+--------------------------
+A Handicap Index is the average of your best 8 of your last 20 Score
+Differentials, so it describes a *good* round, not an average one. The expected
+score this module returns is therefore the score your handicap says you shoot
+when you play to it. Most golfers' average round runs two to three strokes
+higher, which is how the system is meant to work, not a flaw in the formula.
+The screen says so in a line rather than pretending otherwise.
 
-Gross, not Adjusted Gross
--------------------------
-The WHS feeds this formula an Adjusted Gross Score: every hole capped at net
-double bogey, which is par + 2 plus whatever handicap strokes you receive there.
-We feed it the score on the card, and the golfer is NOT asked to adjust anything.
-
-Two reasons, and the second is the real one.
-
-The practical reason: net double bogey needs a Course Handicap, which needs a
-Handicap Index, which this app deliberately does not have. Asking a golfer to
-work it out by hand would also end the fifteen-second round entry that the whole
-score-only scope decision exists to protect.
-
-The better reason: we are answering a different question. AGS exists to make
-competition fair -- it stops one disaster hole wrecking a handicap that other
-people will give strokes against. Nobody asks "what would I have shot if my
-triple had been capped?" about their own game. Asked what you usually shoot, the
-honest answer is the number on the card.
-
-What it costs, measured over 4,000 simulated rounds per player:
-
-    player                     typical   potential   the gap
-    steady  (rare blow-ups)      +0.00       +0.00     +0.00
-    typical (some blow-ups)      +1.80       +0.00     +1.80
-    streaky (often blows up)     +2.60       +0.90     +1.70
-
-Potential is barely touched, because a good round has few disasters to cap.
-Typical carries the whole effect, so the gap between the two runs about 1.7
-strokes wider here than a WHS-based figure would. Self-referential comparisons
-are unaffected -- a round and the typical it is measured against are both
-uncapped, so `to_typical` still reads true. It does not cancel between people,
-which is one more reason these figures may not allocate strokes. See METHOD.md.
+Plus handicaps
+--------------
+A "+2.1" handicap is better than scratch, and it enters every formula as -2.1.
+The API and this module take the signed number; the frontend is what lets a
+golfer type the plus sign.
 
 A note on 0.96
 --------------
 The old USGA system multiplied by 0.96 (the "bonus for excellence") when
 computing a Handicap Index from differentials. The WHS removed that in 2020.
-It does not appear anywhere below, and should not be re-added. Handicap
-allowances (95%, 85%, ...) are a different, still-current thing -- see
-`playing_handicap`.
+It does not appear anywhere below, and should not be re-added.
 """
 
 from decimal import ROUND_HALF_UP, Decimal
@@ -92,6 +53,12 @@ STANDARD_SLOPE = 113
 # The range of slope ratings the WHS allows.
 MIN_SLOPE = 55
 MAX_SLOPE = 155
+
+# The range of Handicap Index the calculator accepts. 54.0 is the WHS maximum.
+# The WHS sets no floor, but the best players in the world sit around +8, so
+# -10.0 is generous while still catching a typo like -100.
+MIN_HANDICAP_INDEX = -10.0
+MAX_HANDICAP_INDEX = 54.0
 
 
 # ---------------------------------------------------------------------------
@@ -132,69 +99,58 @@ def _validate_par(par: int) -> None:
         raise ValueError(f"par must be positive, got {par}")
 
 
+def _validate_handicap_index(handicap_index: float) -> None:
+    if not MIN_HANDICAP_INDEX <= handicap_index <= MAX_HANDICAP_INDEX:
+        raise ValueError(
+            f"handicap_index must be between {MIN_HANDICAP_INDEX} and "
+            f"{MAX_HANDICAP_INDEX}, got {handicap_index}"
+        )
+
+
+def _strokes_over_scratch(handicap_index: float, slope_rating: float) -> float:
+    """Unrounded strokes this index needs on top of the scratch score here.
+
+    Shared by both public functions so the two can never disagree about the
+    part of the formula they have in common.
+    """
+    return handicap_index * (slope_rating / STANDARD_SLOPE)
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
 
-def score_differential(
-    gross_score: float,
-    course_rating: float,
-    slope_rating: float,
-    pcc: float = 0.0,
+def expected_score(
+    handicap_index: float, slope_rating: float, course_rating: float
 ) -> float:
-    """How good a round actually was, on a neutral scale.
+    """The score this Handicap Index shoots from this tee when playing to it.
 
-    This is the number that makes an 88 on a brutal course comparable to an 88
-    on an easy one, and it is the input to everything in `scoring.py`. Rounded
-    to one decimal place, per WHS.
+    Course Rating + HI x (Slope / 113), rounded to one decimal place.
 
-    The first argument is the score as written on the card. It was named
-    `adjusted_gross_score` once, after the WHS's own name for this input, and
-    that was wrong in a way worth stating plainly: an Adjusted Gross Score caps
-    every hole at net double bogey, we compute no such thing, and naming a
-    parameter after a quantity we never produce invites the reader to assume we
-    do. See "Gross, not Adjusted Gross" in the module docstring.
-
-    `pcc` is the Playing Conditions Calculation -- a course-wide adjustment for
-    the day's weather and setup. It defaults to 0.0 and you will almost never
-    set it by hand; it is a parameter so the signature matches the real formula.
+    See "What 'expected' means here" in the module docstring: this is a
+    good-day score, because a handicap is built from your better rounds.
     """
+    _validate_handicap_index(handicap_index)
     _validate_slope(slope_rating)
     _validate_course_rating(course_rating)
 
-    raw = (STANDARD_SLOPE / slope_rating) * (gross_score - course_rating - pcc)
+    raw = course_rating + _strokes_over_scratch(handicap_index, slope_rating)
     return _round_half_up(raw, 1)
 
 
 def course_handicap(
     handicap_index: float, slope_rating: float, course_rating: float, par: int
 ) -> int:
-    """The number of strokes an official Handicap Index receives on this tee.
+    """The number of strokes this Handicap Index receives from this tee.
 
     WHS: HI x (Slope / 113) + (Course Rating - Par), rounded to a whole number.
-
-    `handicap_index` must be an official, externally-issued index -- see the
-    module docstring. Nothing this app calculates belongs in this argument.
+    Negative for a player who gives strokes back, as a plus handicap often does.
     """
+    _validate_handicap_index(handicap_index)
     _validate_slope(slope_rating)
     _validate_course_rating(course_rating)
     _validate_par(par)
 
-    raw = handicap_index * (slope_rating / STANDARD_SLOPE) + (course_rating - par)
+    raw = _strokes_over_scratch(handicap_index, slope_rating) + (course_rating - par)
     return int(_round_half_up(raw))
-
-
-def playing_handicap(course_hcp: int, allowance: float = 1.0) -> int:
-    """Apply a competition format's handicap allowance to a Course Handicap.
-
-    Allowances are set by format -- 95% for individual stroke play, 85% for
-    four-ball, and so on. The default of 1.0 (100%) leaves the handicap alone.
-
-    This is NOT the retired 0.96 "bonus for excellence"; see the module
-    docstring.
-    """
-    if allowance < 0:
-        raise ValueError(f"allowance must not be negative, got {allowance}")
-
-    return int(_round_half_up(course_hcp * allowance))

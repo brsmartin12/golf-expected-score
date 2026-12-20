@@ -88,22 +88,30 @@ const postJson = (path, body) => request(path, { method: "POST", body });
 const patchJson = (path, body) => request(path, { method: "PATCH", body });
 const deleteJson = (path) => request(path, { method: "DELETE", parse: false });
 
-/** Every round this golfer has logged, most recently played first. */
-export function fetchRounds() {
-  return getJson("/rounds");
+/**
+ * What this handicap is expected to shoot from this tee.
+ *
+ * Takes plain numbers, never a tee id: a saved tee is only a way of filling
+ * them in, so a tee typed by hand goes through exactly the same call. `par` may
+ * be null; the course handicap then comes back null too.
+ */
+export function calculateExpectedScore({ handicapIndex, courseRating, slopeRating, par }) {
+  return postJson("/expected-score", {
+    handicap_index: handicapIndex,
+    course_rating: courseRating,
+    slope_rating: slopeRating,
+    par,
+  });
 }
 
-/** Every course with its tees — what the picker renders. */
+/** Every saved course with its tees — what the picker renders. */
 export function fetchCourses() {
   return getJson("/courses");
 }
 
 /**
- * One tee, in the shape the API expects.
- *
- * Shared by createCourse and addTees on purpose: the nine-hole ratings were
- * silently dropped once already by a hand-written field list that fell out of
- * step, and two copies of this would be two chances to repeat it.
+ * One tee, in the shape the API expects. Shared by createCourse and addTees so
+ * there is one field list to keep in step with the backend, not two.
  */
 function teePayload(tee) {
   return {
@@ -111,20 +119,10 @@ function teePayload(tee) {
     par: tee.par,
     course_rating: tee.courseRating,
     slope_rating: tee.slopeRating,
-    // Omitted when blank rather than sent as null, so the backend's
-    // paired-or-absent check sees a clean absence.
-    ...(tee.frontCourseRating === null ? {} : {
-      front_course_rating: tee.frontCourseRating,
-      front_slope_rating: tee.frontSlopeRating,
-    }),
-    ...(tee.backCourseRating === null ? {} : {
-      back_course_rating: tee.backCourseRating,
-      back_slope_rating: tee.backSlopeRating,
-    }),
   };
 }
 
-/** Add a course and its tees together. A course with no tees is useless. */
+/** Add a course and its first tee together. A course with no tees is useless. */
 export function createCourse({ name, city, state, tee }) {
   return postJson("/courses", {
     name,
@@ -145,39 +143,20 @@ export function addTees(courseId, tees) {
   return postJson(`/courses/${courseId}/tees`, tees.map(teePayload));
 }
 
-/**
- * Log a round. The response carries the verdict, so this is one request rather
- * than a save followed by a fetch — see the note on POST /rounds in the backend.
- */
-export function createRound({ teeId, playedOn, grossScore, nine }) {
-  return postJson("/rounds", {
-    tee_id: teeId,
-    played_on: playedOn,
-    gross_score: grossScore,
-    // null means all eighteen holes; "front" or "back" names the nine played.
-    nine: nine || null,
-  });
+/** Correct a tee. Returns the whole course, like addTees. */
+export function updateTee(courseId, teeId, tee) {
+  return patchJson(`/courses/${courseId}/tees/${teeId}`, teePayload(tee));
 }
 
 /**
- * Remove a round.
- *
- * Callers should refetch the list rather than splicing the row out. Deleting
- * changes the verdict on every LATER round, because each is graded against the
- * rounds before it and the population just changed — see the note on the
- * endpoint in the backend.
+ * Remove one tee. Returns what is left of the course. The backend refuses to
+ * remove a course's last tee — delete the course instead.
  */
-export function deleteRound(id) {
-  return deleteJson(`/rounds/${id}`);
+export function deleteTee(courseId, teeId) {
+  return request(`/courses/${courseId}/tees/${teeId}`, { method: "DELETE" });
 }
 
-/**
- * Correct a tee's ratings — usually adding the nine-hole ones after the fact.
- *
- * Only the fields given are changed. Note this regrades every round played from
- * the tee, because differentials are derived on read, so a caller showing
- * rounds should refetch.
- */
-export function updateTee(courseId, teeId, ratings) {
-  return patchJson(`/courses/${courseId}/tees/${teeId}`, ratings);
+/** Remove a course and every tee at it. */
+export function deleteCourse(courseId) {
+  return deleteJson(`/courses/${courseId}`);
 }

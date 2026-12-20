@@ -3,7 +3,7 @@
 What a migration is, and why create_all is not enough
 -----------------------------------------------------
 `Base.metadata.create_all` only ever CREATES. Point it at a database whose
-`rounds` table already exists and it does nothing at all -- so the moment a
+`tees` table already exists and it does nothing at all -- so the moment a
 column is added, renamed or retyped, the code and the database silently disagree
 and the next query fails with something unhelpful.
 
@@ -11,7 +11,7 @@ A migration is a recorded, ordered change: "add this column", "drop that index".
 Alembic keeps a table called `alembic_version` holding the revision the database
 is currently at, so it can work out which changes still need applying. That makes
 schema changes repeatable across a laptop and a deployed server, and -- the
-reason this went in before the backfill -- it makes them possible *without
+reason it matters once you have saved courses -- it makes them possible *without
 destroying the rows already there*.
 
 Alembic can write most migrations itself, by comparing `target_metadata` below

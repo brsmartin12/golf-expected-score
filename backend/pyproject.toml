@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "golf-expected-score"
 version = "0.1.0"
-description = "Golf handicap and expected-score calculations (World Handicap System)"
+description = "Golf expected-score calculator (World Handicap System)"
 requires-python = ">=3.11"
 # The `golf` package itself imports none of these -- the math layer stays plain
 # Python. They are here for the `api` package, which wraps it in HTTP.

@@ -1,7 +1,8 @@
-"""Courses and their tees.
+"""Courses and their tees -- the saved list the calculator picks from.
 
-Read-heavy: this is what the course picker renders, and what both the
-before-round and after-round screens need before they can say anything.
+The point of storing these at all is that Slope and Course Rating are typed
+once per tee and never again: afterwards, using a tee in the calculator is a
+choice from a list.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -47,8 +48,8 @@ def create_course(
         state=payload.state,
         tees=[
             # model_dump() rather than a field list: TeeCreate and Tee carry the
-            # same column names, and spelling them out twice is how the four
-            # nine-hole ratings got silently dropped the first time.
+            # same column names, and spelling them out twice is a chance for
+            # the two lists to fall out of step.
             Tee(**tee.model_dump())
             for tee in payload.tees
         ],
@@ -86,10 +87,9 @@ def add_tees(
 ) -> Course:
     """Add tees to a course that already exists.
 
-    Courses were creatable only with their tees attached, and a course is unique
-    on name and location -- so the second tee you ever played at a course was
-    unreachable. You would meet that halfway through a backfill, at the first
-    round played from a different set of tees, with no way past it. Hence this.
+    A course is created with its tees attached, and is unique on name and
+    location -- so without this, the second set of tees you play at a course
+    could never be saved.
 
     Returns the whole course rather than the new tees, so a caller can replace
     its copy outright instead of merging one in and hoping the orders match.
@@ -120,28 +120,11 @@ def add_tees(
     return course
 
 
-@router.patch("/{course_id}/tees/{tee_id}", response_model=CourseRead)
-def update_tee(
-    course_id: int,
-    tee_id: int,
-    payload: TeeUpdate,
-    session: Session = Depends(get_session),
-) -> Course:
-    """Correct a tee's ratings — most often, add the nine-hole ones later.
+def _get_tee(session: Session, course_id: int, tee_id: int) -> Tee:
+    """The tee, or a 404 if it does not exist at THIS course.
 
-    PATCH rather than PUT: the caller sends only what changes. Adding a front
-    nine to a tee should not require re-sending its 18-hole figures, which is
-    exactly the friction that pushed one real backfill into creating a second
-    course instead.
-
-    Changing a rating changes every past round played from this tee, because
-    differentials are derived on read and never stored. That is the intended
-    behaviour: a slope typed wrong has been quietly distorting history, and
-    fixing it should fix the history too.
-
-    The paired front/back check runs against the MERGED tee, not the payload —
-    sending only a front slope for a tee that already has a front rating is a
-    completion, not a half-filled state.
+    Checking the course id too means /courses/1/tees/9 cannot reach a tee that
+    belongs to course 2 -- the URL has to describe the thing it touches.
     """
     tee = session.get(Tee, tee_id)
     if tee is None or tee.course_id != course_id:
@@ -149,24 +132,79 @@ def update_tee(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"No tee with id {tee_id} at course {course_id}.",
         )
+    return tee
+
+
+@router.patch("/{course_id}/tees/{tee_id}", response_model=CourseRead)
+def update_tee(
+    course_id: int,
+    tee_id: int,
+    payload: TeeUpdate,
+    session: Session = Depends(get_session),
+) -> Course:
+    """Correct a tee -- a mistyped slope, or a rating the club re-issued.
+
+    PATCH rather than PUT: the caller sends only what changes.
+    `exclude_unset=True` is what makes that work -- it drops the fields the
+    request never mentioned, so "not sent" means "keep", not "set to null".
+    """
+    tee = _get_tee(session, course_id, tee_id)
 
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(tee, field, value)
 
-    for side in ("front", "back"):
-        rating = getattr(tee, f"{side}_course_rating")
-        slope = getattr(tee, f"{side}_slope_rating")
-        if (rating is None) != (slope is None):
-            session.rollback()
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    f"{side}_course_rating and {side}_slope_rating must end up "
-                    "either both set or both empty."
-                ),
-            )
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This course already has a tee by that name.",
+        ) from exc
 
-    session.commit()
     course = session.get(Course, course_id)
     session.refresh(course)
     return course
+
+
+@router.delete("/{course_id}/tees/{tee_id}", response_model=CourseRead)
+def delete_tee(
+    course_id: int, tee_id: int, session: Session = Depends(get_session)
+) -> Course:
+    """Remove one tee and return what is left of the course.
+
+    A course must keep at least one tee -- the same rule CourseCreate enforces
+    on the way in. To remove the last one, delete the course.
+    """
+    tee = _get_tee(session, course_id, tee_id)
+    course = tee.course
+
+    if len(course.tees) == 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"That is the only tee at {course.name}. Delete the course "
+                "instead."
+            ),
+        )
+
+    course.tees.remove(tee)  # delete-orphan cascade turns this into a DELETE
+    session.commit()
+    session.refresh(course)
+    return course
+
+
+@router.delete("/{course_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_course(course_id: int, session: Session = Depends(get_session)) -> None:
+    """Remove a course and every tee at it.
+
+    204 No Content: the course is gone, so there is nothing left to return.
+    """
+    course = session.get(Course, course_id)
+    if course is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No course with id {course_id}.",
+        )
+    session.delete(course)
+    session.commit()

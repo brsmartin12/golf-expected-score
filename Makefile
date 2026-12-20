@@ -89,9 +89,7 @@ restore:
 	docker compose exec -T db psql -U golf -d golf < $(FILE)
 
 # A SQL prompt on the running database. Needed rarely -- the app is the way to
-# put data in -- but there is no screen for merging two courses that turned out
-# to be the same course, and that is a real repair. See "Merging a duplicated
-# course" in README.md.
+# put data in -- but handy for looking at what is actually stored.
 psql:
 	docker compose exec db psql -U golf -d golf
 
@@ -99,7 +97,7 @@ stop:
 	docker compose down
 
 reset-db:
-	@echo "This DELETES every course and round in your local database."
+	@echo "This DELETES every saved course in your local database."
 	@echo "Take a snapshot first with: make backup"
 	@read -p "Type yes to continue: " ok && [ "$$ok" = "yes" ]
 	docker compose down -v
