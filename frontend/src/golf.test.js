@@ -50,7 +50,7 @@ describe("expected score", () => {
     expect(expectedScore(14.2, 127, 69.8)).toBe(85.8);
   });
 
-  test("worked example from METHOD.md", () => {
+  test("worked example", () => {
     // 14.3 x 125/113 = 15.82, + 69.8 = 85.62 -> 85.6
     expect(expectedScore(14.3, 125, 69.8)).toBe(85.6);
   });

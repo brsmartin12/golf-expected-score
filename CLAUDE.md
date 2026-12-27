@@ -10,16 +10,15 @@ Core formulas (USGA / World Handicap System):
 - Course Handicap = Handicap Index × Slope / 113 + (Course Rating − Par)
 
 They are one calculation rounded two ways: the expected score to one decimal,
-the Course Handicap to a whole stroke. See `METHOD.md` for the maths, worked
-examples, and the input limits — keep it current when a formula changes.
+the Course Handicap to a whole stroke. The input limits live in
+`frontend/src/golf.js`.
 
 **Scope, settled.** The calculator, plus saving the courses and tees you play so
 they can be picked from a list. The calculator must still accept *any* rating,
 slope and handicap typed by hand — a saved tee is a convenience for filling the
 inputs in, never a requirement. Round logging, score history and the stat book
 moved to a separate project; they were removed here on purpose and should not
-creep back. Import/export of saved courses was considered and declined. See
-`ROADMAP.md`.
+creep back. Import/export of saved courses was considered and declined.
 
 **A static page, no server.** The maths runs in the browser and saved courses
 live in each browser's localStorage, per device. That is what lets friends share
@@ -48,35 +47,13 @@ understandable steps over large one-shot generations.
 ## Stack
 - **Frontend only:** React, built with Vite, routed with React Router
 - **Storage:** the browser's localStorage, one list per device
-- **Hosting:** any static host — Vercel, with Root Directory `frontend`
+- **Hosting:** Vercel, with Root Directory `frontend`, at
+  https://golf-expected-score.vercel.app/
 - **Testing:** Vitest for the maths and the saved-course logic (`npm test`)
 
 ## Status
-1. The maths in `src/golf.js`, tested against hand-worked values. **Done.**
-2. Saved courses and tees in localStorage, with add, correct and remove.
-   **Done.**
-3. Two tabs, Calculator and Courses, a "saved on this device" note, and a web
-   app manifest so it can be added to the Home Screen. **Done.**
-4. Host it. See `ROADMAP.md`.
-
-## Project layout
-```
-METHOD.md               the formulas, worked examples and input limits
-ROADMAP.md              decisions, what is next, and what is out of scope
-frontend/
-  index.html            the one HTML page, plus the Home Screen tags
-  public/               manifest.webmanifest and the app icons
-  vercel.json           sends every path to index.html
-  src/golf.js           expectedScore, courseHandicap, and the input bounds
-  src/savedCourses.js   load, save and change the saved list (pure functions)
-  src/*.test.js         Vitest tests for the two modules above
-  src/hooks/useSavedCourses.js   the saved list as React state
-  src/main.jsx          route table
-  src/App.jsx           the shell: current route plus bottom navigation
-  src/routes/           one file per tab — Calculator, Courses
-  src/components/       AddCourse, TeeFields, DeviceNote, Nav
-  src/styles/tokens.css design tokens; restyling happens here, not in components
-```
+Finished and hosted. `README.md` and this file are the only docs, on purpose;
+don't add more without being asked.
 
 ## Conventions
 - **The maths stays in `golf.js`, free of React and browser APIs**, so it can
@@ -105,7 +82,8 @@ frontend/
   and `@media (min-width: 48rem)` in `index.css` adapts it.
 - **Saved data belongs to an address.** localStorage is per origin (scheme,
   host and port), which is why the dev server's port is pinned in
-  `vite.config.js`.
+  `vite.config.js`, and why changing the hosted address would lose everyone's
+  saved courses.
 - **Never fake a font weight.** `font-synthesis: style` on `body` is load-
   bearing. Archivo Black is a single face declared at weight 400, so a request
   for 900 made the browser smear it wider and the big number's digits ran
